@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Tileset Coordinate Overlay</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main>
+    <h1>Tileset Coordinate Overlay</h1>
+
+    <section class="controls">
+      <label>
+        Upload image:
+        <input type="file" id="imageInput" accept="image/*" />
+      </label>
+
+      <label>
+        Tile width:
+        <input type="number" id="tileWidth" value="16" min="1" />
+      </label>
+
+      <label>
+        Tile height:
+        <input type="number" id="tileHeight" value="16" min="1" />
+      </label>
+
+      <label class="zoom-control">
+        Zoom:
+        <span>
+          <input type="range" id="zoomInput" value="1" min="0.5" max="8" step="0.25" />
+          <output id="zoomValue" for="zoomInput">100%</output>
+        </span>
+      </label>
+
+      <label class="checkbox-control">
+        <input type="checkbox" id="showAllOverlays" />
+        Reveal all overlays
+      </label>
+
+      <button id="downloadBtn">Download PNG</button>
+    </section>
+
+    <p class="hint" id="statusText">Upload an image, then hover a tile to reveal its coordinate. Click a tile to copy it.</p>
+
+    <section class="viewer">
+      <div class="image-stage" id="imageStage">
+        <canvas id="canvas" class="image-canvas"></canvas>
+        <canvas id="overlayCanvas" class="overlay-canvas"></canvas>
+        <div class="coordinate-tooltip" id="coordinateTooltip" aria-hidden="true"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
