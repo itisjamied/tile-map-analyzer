@@ -25,29 +25,68 @@
         <input type="number" id="tileHeight" value="16" min="1" />
       </label>
 
+      <div class="preset-control" aria-label="Tile size presets">
+        <span>Tile presets:</span>
+        <div class="button-group">
+          <button type="button" class="preset-btn" data-size="8">8</button>
+          <button type="button" class="preset-btn" data-size="16">16</button>
+          <button type="button" class="preset-btn" data-size="24">24</button>
+          <button type="button" class="preset-btn" data-size="32">32</button>
+          <button type="button" class="preset-btn" data-size="48">48</button>
+          <button type="button" class="preset-btn" data-size="64">64</button>
+        </div>
+      </div>
+
       <label class="zoom-control">
         Zoom:
         <span>
-          <input type="range" id="zoomInput" value="1" min="0.5" max="8" step="0.25" />
+          <input type="range" id="zoomInput" value="1" min="0.1" max="8" step="0.05" />
           <output id="zoomValue" for="zoomInput">100%</output>
         </span>
       </label>
 
+      <div class="zoom-actions" aria-label="Zoom shortcuts">
+        <button type="button" class="zoom-btn" data-zoom="fit">Fit</button>
+        <button type="button" class="zoom-btn" data-zoom="1">100%</button>
+        <button type="button" class="zoom-btn" data-zoom="2">200%</button>
+        <button type="button" class="zoom-btn" data-zoom="4">400%</button>
+      </div>
+
       <label class="checkbox-control">
-        <input type="checkbox" id="showAllOverlays" />
-        Reveal all overlays
+        <input type="checkbox" id="showGrid" />
+        Show grid
+      </label>
+
+      <label class="checkbox-control">
+        <input type="checkbox" id="showLabels" />
+        Show labels
+      </label>
+
+      <label>
+        Copy format:
+        <select id="coordinateFormat">
+          <option value="plain">x,y</option>
+          <option value="paren">(x, y)</option>
+          <option value="object">{ x, y }</option>
+          <option value="array">[x, y]</option>
+        </select>
       </label>
 
       <button id="downloadBtn">Download PNG</button>
     </section>
 
-    <p class="hint" id="statusText">Upload an image, then hover a tile to reveal its coordinate. Click a tile to copy it.</p>
+    <p class="hint" id="statusText">Drop or upload an image, then hover a tile to reveal its coordinate. Click a tile to copy it.</p>
 
-    <section class="viewer">
+    <section class="viewer" id="viewer">
+      <canvas id="topRuler" class="ruler ruler-top"></canvas>
+      <canvas id="leftRuler" class="ruler ruler-left"></canvas>
+      <div class="ruler-corner" aria-hidden="true"></div>
+      <div class="drop-message" aria-hidden="true">Drop image to load</div>
       <div class="image-stage" id="imageStage">
         <canvas id="canvas" class="image-canvas"></canvas>
         <canvas id="overlayCanvas" class="overlay-canvas"></canvas>
         <div class="coordinate-tooltip" id="coordinateTooltip" aria-hidden="true"></div>
+        <div class="copy-toast" id="copyToast" aria-hidden="true"></div>
       </div>
     </section>
   </main>
