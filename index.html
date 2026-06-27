@@ -4,90 +4,120 @@
   <meta charset="UTF-8" />
   <title>Tileset Coordinate Overlay</title>
   <link rel="stylesheet" href="style.css" />
+  <link rel="icon" type="image/x-icon" href="love.ico">
+
 </head>
 <body>
-  <main>
-    <h1>Tileset Coordinate Overlay</h1>
+  <main class="app-shell">
+    <aside class="sidebar" aria-label="Tileset settings">
+      <header class="title-panel">
+        <h1>Tileset Coordinate Overlay</h1>
+      </header>
 
-    <section class="controls">
-      <label>
-        Upload image:
-        <input type="file" id="imageInput" accept="image/*" />
-      </label>
+      <section class="controls">
+        <input class="file-input" type="file" id="imageInput" accept="image/*" />
 
-      <label>
-        Tile width:
-        <input type="number" id="tileWidth" value="16" min="1" />
-      </label>
+        <div class="toggle-row">
+          <label class="checkbox-control">
+            <span>Grid</span>
+            <input type="checkbox" id="showGrid" />
+          </label>
 
-      <label>
-        Tile height:
-        <input type="number" id="tileHeight" value="16" min="1" />
-      </label>
-
-      <div class="preset-control" aria-label="Tile size presets">
-        <span>Tile presets:</span>
-        <div class="button-group">
-          <button type="button" class="preset-btn" data-size="8">8</button>
-          <button type="button" class="preset-btn" data-size="16">16</button>
-          <button type="button" class="preset-btn" data-size="24">24</button>
-          <button type="button" class="preset-btn" data-size="32">32</button>
-          <button type="button" class="preset-btn" data-size="48">48</button>
-          <button type="button" class="preset-btn" data-size="64">64</button>
+          <label class="checkbox-control">
+            <span>Labels</span>
+            <input type="checkbox" id="showLabels" />
+          </label>
         </div>
-      </div>
 
-      <label class="zoom-control">
-        Zoom:
-        <span>
-          <input type="range" id="zoomInput" value="1" min="0.1" max="8" step="0.05" />
-          <output id="zoomValue" for="zoomInput">100%</output>
-        </span>
-      </label>
+        <div class="control-block">
+          <span class="control-label">Tile size</span>
+          <div class="tile-dimensions">
+            <label>
+              <span class="sr-only">Tile width</span>
+              <input type="number" id="tileWidth" value="16" min="1" aria-label="Tile width" />
+            </label>
+            <label>
+              <span class="sr-only">Tile height</span>
+              <input type="number" id="tileHeight" value="16" min="1" aria-label="Tile height" />
+            </label>
+          </div>
 
-      <div class="zoom-actions" aria-label="Zoom shortcuts">
-        <button type="button" class="zoom-btn" data-zoom="fit">Fit</button>
-        <button type="button" class="zoom-btn" data-zoom="1">100%</button>
-        <button type="button" class="zoom-btn" data-zoom="2">200%</button>
-        <button type="button" class="zoom-btn" data-zoom="4">400%</button>
-      </div>
+          <div class="preset-control" aria-label="Tile size presets">
+            <div class="button-group">
+              <button type="button" class="preset-btn" data-size="8">8</button>
+              <button type="button" class="preset-btn" data-size="16">16</button>
+              <button type="button" class="preset-btn" data-size="24">24</button>
+              <button type="button" class="preset-btn" data-size="32">32</button>
+              <button type="button" class="preset-btn" data-size="48">48</button>
+              <button type="button" class="preset-btn" data-size="64">64</button>
+            </div>
+          </div>
+        </div>
 
-      <label class="checkbox-control">
-        <input type="checkbox" id="showGrid" />
-        Show grid
-      </label>
+        <div class="control-block">
+          <label class="zoom-control">
+            <span class="control-label">Zoom</span>
+            <span class="zoom-track">
+              <input type="range" id="zoomInput" value="1" min="0.1" max="8" step="0.05" />
+              <output id="zoomValue" for="zoomInput">100%</output>
+            </span>
+          </label>
 
-      <label class="checkbox-control">
-        <input type="checkbox" id="showLabels" />
-        Show labels
-      </label>
+          <div class="zoom-actions" aria-label="Zoom shortcuts">
+            <button type="button" class="zoom-btn" data-zoom="fit">Fit</button>
+            <button type="button" class="zoom-btn" data-zoom="1">100%</button>
+            <button type="button" class="zoom-btn" data-zoom="2">200%</button>
+            <button type="button" class="zoom-btn" data-zoom="4">400%</button>
+          </div>
+        </div>
 
-      <label>
-        Copy format:
-        <select id="coordinateFormat">
-          <option value="plain">x,y</option>
-          <option value="paren">(x, y)</option>
-          <option value="object">{ x, y }</option>
-          <option value="array">[x, y]</option>
-        </select>
-      </label>
+        <button id="downloadBtn" class="primary-action">Download PNG</button>
 
-      <button id="downloadBtn">Download PNG</button>
-    </section>
+        <label class="control-block select-control">
+          <span class="control-label">Tile format</span>
+          <select id="coordinateFormat">
+            <option value="plain">x,y</option>
+            <option value="paren">(x, y)</option>
+            <option value="object">{ x, y }</option>
+            <option value="array">[x, y]</option>
+          </select>
+        </label>
 
-    <p class="hint" id="statusText">Drop or upload an image, then hover a tile to reveal its coordinate. Click a tile to copy it.</p>
+        <div class="control-block">
+          <span class="control-label">Selected</span>
+          <p class="status-field" id="statusText">No image selected.</p>
+        </div>
 
-    <section class="viewer" id="viewer">
-      <canvas id="topRuler" class="ruler ruler-top"></canvas>
-      <canvas id="leftRuler" class="ruler ruler-left"></canvas>
-      <div class="ruler-corner" aria-hidden="true"></div>
-      <div class="drop-message" aria-hidden="true">Drop image to load</div>
-      <div class="image-stage" id="imageStage">
-        <canvas id="canvas" class="image-canvas"></canvas>
-        <canvas id="overlayCanvas" class="overlay-canvas"></canvas>
-        <div class="coordinate-tooltip" id="coordinateTooltip" aria-hidden="true"></div>
-        <div class="copy-toast" id="copyToast" aria-hidden="true"></div>
-      </div>
+        <div class="control-block">
+          <span class="control-label">Source</span>
+          <div class="static-field">Primary tileset</div>
+        </div>
+      </section>
+    </aside>
+
+    <section class="workspace" aria-label="Tileset workspace">
+      <section class="viewer" id="viewer" tabindex="0" aria-label="Drag to upload or click to pick file">
+        <canvas id="topRuler" class="ruler ruler-top"></canvas>
+        <canvas id="leftRuler" class="ruler ruler-left"></canvas>
+        <div class="ruler-corner" aria-hidden="true"></div>
+        <div class="drop-message" aria-hidden="true">Drop or choose an image</div>
+        <div class="image-stage" id="imageStage">
+          <canvas id="canvas" class="image-canvas"></canvas>
+          <canvas id="overlayCanvas" class="overlay-canvas"></canvas>
+          <div class="coordinate-tooltip" id="coordinateTooltip" aria-hidden="true"></div>
+          <div class="copy-toast" id="copyToast" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <section class="file-strip" aria-label="Additional files">
+        <span>Additional files</span>
+        <div class="file-slots">
+          <button type="button" class="file-slot is-empty" data-file-slot aria-label="Empty file slot"></button>
+          <button type="button" class="file-slot is-empty" data-file-slot aria-label="Empty file slot"></button>
+          <button type="button" class="file-slot is-empty" data-file-slot aria-label="Empty file slot"></button>
+          <button type="button" class="file-slot add-file-btn" id="addFileBtn" aria-label="Add image">+</button>
+        </div>
+      </section>
     </section>
   </main>
 

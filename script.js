@@ -1,4 +1,6 @@
 const imageInput = document.querySelector("#imageInput");
+const addFileBtn = document.querySelector("#addFileBtn");
+const fileSlots = document.querySelectorAll("[data-file-slot]");
 const tileWidthInput = document.querySelector("#tileWidth");
 const tileHeightInput = document.querySelector("#tileHeight");
 const presetButtons = document.querySelectorAll(".preset-btn");
@@ -25,7 +27,9 @@ const overlayCtx = overlayCanvas.getContext("2d");
 
 const RULER_WIDTH = 40;
 const RULER_HEIGHT = 24;
-const idleHint = "Hover a tile to reveal its coordinate. Click a tile to copy it.";
+const AUTO_SCROLL_EDGE = 64;
+const AUTO_SCROLL_MAX_SPEED = 24;
+const idleHint = "No tile selected.";
 
 let uploadedImage = null;
 let hoveredTile = null;
@@ -33,9 +37,18 @@ let currentZoom = Number(zoomInput.value);
 let dragDepth = 0;
 let copyToastTimer = null;
 let isPanning = false;
+let isSelecting = false;
+let selectionMoved = false;
 let panMoved = false;
 let spacePressed = false;
 let suppressNextClick = false;
+let activeFileKey = "";
+let recentFiles = [];
+let selectedTiles = new Set();
+let selectionPreviewTiles = new Set();
+let selectionStartTile = null;
+let selectionPointer = null;
+let selectionAutoScrollFrame = null;
 let panStart = {
   x: 0,
   y: 0,
@@ -44,6 +57,7 @@ let panStart = {
 };
 
 imageInput.addEventListener("change", handleImageUpload);
+addFileBtn.addEventListener("click", openImagePicker);
 tileWidthInput.addEventListener("input", handleTileSizeChange);
 tileHeightInput.addEventListener("input", handleTileSizeChange);
 zoomInput.addEventListener("input", handleZoomInput);
@@ -55,12 +69,14 @@ viewer.addEventListener("dragenter", handleDragEnter);
 viewer.addEventListener("dragover", handleDragOver);
 viewer.addEventListener("dragleave", handleDragLeave);
 viewer.addEventListener("drop", handleDrop);
+viewer.addEventListener("click", handleViewerClickToUpload);
+viewer.addEventListener("keydown", handleViewerUploadKey);
 viewer.addEventListener("wheel", handleViewerWheel, { passive: false });
 viewer.addEventListener("scroll", handleViewerScroll);
 imageStage.addEventListener("mousemove", handleStageMouseMove);
 imageStage.addEventListener("mouseleave", handleStageMouseLeave);
 imageStage.addEventListener("mousedown", handleStageMouseDown);
-imageStage.addEventListener("click", copyTileCoordinate);
+imageStage.addEventListener("click", handleStageClick);
 imageStage.addEventListener("auxclick", preventMiddleClickScroll);
 window.addEventListener("resize", handleViewportResize);
 window.addEventListener("keydown", handleKeyDown);
@@ -68,18 +84,42 @@ window.addEventListener("keyup", handleKeyUp);
 window.addEventListener("blur", resetPanKeys);
 presetButtons.forEach((button) => button.addEventListener("click", handlePresetClick));
 zoomButtons.forEach((button) => button.addEventListener("click", handleZoomButtonClick));
+fileSlots.forEach((button, index) => {
+  button.addEventListener("click", () => handleFileSlotClick(index));
+});
 
 updateZoomLabel();
 updatePresetButtons();
 updateZoomButtons();
+renderFileSlots();
 drawRulers();
 positionViewportOverlays();
+updateSelectedPane();
 
 function handleImageUpload(event) {
   const file = event.target.files[0];
+  event.target.value = "";
+
   if (!file) return;
 
   loadImageFile(file);
+}
+
+function openImagePicker() {
+  imageInput.click();
+}
+
+function handleViewerClickToUpload() {
+  if (uploadedImage) return;
+
+  openImagePicker();
+}
+
+function handleViewerUploadKey(event) {
+  if (uploadedImage || (event.key !== "Enter" && event.key !== " ")) return;
+
+  event.preventDefault();
+  openImagePicker();
 }
 
 function loadImageFile(file) {
@@ -94,6 +134,11 @@ function loadImageFile(file) {
   img.onload = () => {
     uploadedImage = img;
     hoveredTile = null;
+    clearSelection();
+    activeFileKey = getFileKey(file);
+    rememberLoadedFile(file);
+    viewer.classList.add("has-image");
+    viewer.setAttribute("aria-label", "Tileset image viewer");
     hideCoordinateTooltip();
     hideCopyToast();
     sizeCanvases(img.width, img.height);
@@ -102,7 +147,7 @@ function loadImageFile(file) {
     drawInteractiveOverlay();
     resetViewerScroll();
     drawRulers();
-    statusText.textContent = idleHint;
+    updateSelectedPane();
     URL.revokeObjectURL(imageURL);
   };
 
@@ -114,13 +159,75 @@ function loadImageFile(file) {
   img.src = imageURL;
 }
 
+function handleFileSlotClick(index) {
+  const item = recentFiles[index];
+
+  if (!item) return;
+
+  loadImageFile(item.file);
+}
+
+function rememberLoadedFile(file) {
+  const key = getFileKey(file);
+  const existingIndex = recentFiles.findIndex((item) => item.key === key);
+
+  if (existingIndex >= 0) {
+    const [existingItem] = recentFiles.splice(existingIndex, 1);
+    recentFiles.unshift(existingItem);
+  } else {
+    recentFiles.unshift({
+      key,
+      file,
+      name: file.name || "Untitled image",
+      thumbnailURL: URL.createObjectURL(file),
+    });
+  }
+
+  while (recentFiles.length > fileSlots.length) {
+    const removedItem = recentFiles.pop();
+    URL.revokeObjectURL(removedItem.thumbnailURL);
+  }
+
+  renderFileSlots();
+}
+
+function renderFileSlots() {
+  fileSlots.forEach((button, index) => {
+    const item = recentFiles[index];
+
+    button.replaceChildren();
+    button.classList.toggle("is-empty", !item);
+    button.classList.toggle("is-active", Boolean(item && item.key === activeFileKey));
+    button.disabled = !item;
+
+    if (!item) {
+      button.removeAttribute("title");
+      button.setAttribute("aria-label", `Empty file slot ${index + 1}`);
+      return;
+    }
+
+    const thumbnail = document.createElement("img");
+    thumbnail.src = item.thumbnailURL;
+    thumbnail.alt = "";
+
+    button.append(thumbnail);
+    button.title = item.name;
+    button.setAttribute("aria-label", `Open ${item.name}`);
+  });
+}
+
+function getFileKey(file) {
+  return `${file.name}:${file.size}:${file.lastModified}`;
+}
+
 function handleTileSizeChange() {
   hoveredTile = null;
+  clearSelection();
   hideCoordinateTooltip();
   updatePresetButtons();
   drawInteractiveOverlay();
   drawRulers();
-  statusText.textContent = uploadedImage ? idleHint : statusText.textContent;
+  updateSelectedPane();
 }
 
 function handlePresetClick(event) {
@@ -151,10 +258,12 @@ function handleCoordinateFormatChange() {
   if (hoveredTile) {
     updateCoordinateTooltip(hoveredTile, getLastPointerForTile(hoveredTile));
   }
+
+  updateSelectedPane();
 }
 
 function handleStageMouseMove(event) {
-  if (!uploadedImage || isPanning) return;
+  if (!uploadedImage || isPanning || isSelecting) return;
 
   const tile = getTileFromEvent(event);
   const pointer = getPointerFromEvent(event);
@@ -164,16 +273,14 @@ function handleStageMouseMove(event) {
 
   hoveredTile = tile;
   drawInteractiveOverlay();
-  statusText.textContent = tile ? `Tile ${tile.x},${tile.y} - click to copy.` : idleHint;
 }
 
 function handleStageMouseLeave() {
-  if (!uploadedImage || isPanning) return;
+  if (!uploadedImage || isPanning || isSelecting) return;
 
   hoveredTile = null;
   hideCoordinateTooltip();
   drawInteractiveOverlay();
-  statusText.textContent = idleHint;
 }
 
 function handleStageMouseDown(event) {
@@ -181,7 +288,187 @@ function handleStageMouseDown(event) {
 
   if (event.button === 1 || (spacePressed && event.button === 0)) {
     startPanning(event);
+    return;
   }
+
+  if (event.button === 0) {
+    startSelecting(event);
+  }
+}
+
+function handleStageClick(event) {
+  if (!uploadedImage || suppressNextClick) {
+    suppressNextClick = false;
+    return;
+  }
+
+  const tile = getTileFromEvent(event);
+  if (!tile) return;
+
+  selectClickedTile(tile);
+}
+
+function startSelecting(event) {
+  const tile = getTileFromEvent(event);
+  if (!tile) return;
+
+  event.preventDefault();
+
+  isSelecting = true;
+  selectionMoved = false;
+  selectionStartTile = tile;
+  selectionPointer = {
+    clientX: event.clientX,
+    clientY: event.clientY,
+  };
+  selectionPreviewTiles = new Set([getTileKey(tile)]);
+  hoveredTile = tile;
+  viewer.classList.add("is-selecting");
+  drawInteractiveOverlay();
+
+  window.addEventListener("mousemove", handleSelectionMove);
+  window.addEventListener("mouseup", stopSelecting);
+}
+
+function handleSelectionMove(event) {
+  if (!isSelecting || !selectionStartTile) return;
+
+  event.preventDefault();
+  selectionPointer = {
+    clientX: event.clientX,
+    clientY: event.clientY,
+  };
+  updateSelectionPreviewFromPoint(selectionPointer.clientX, selectionPointer.clientY);
+}
+
+function stopSelecting() {
+  if (!isSelecting) return;
+
+  if (selectionMoved && selectionPreviewTiles.size > 0) {
+    selectedTiles = new Set(selectionPreviewTiles);
+    updateSelectedPane();
+  }
+
+  isSelecting = false;
+  selectionMoved = false;
+  selectionStartTile = null;
+  selectionPointer = null;
+  selectionPreviewTiles = new Set();
+  viewer.classList.remove("is-selecting");
+  stopSelectionAutoScroll();
+  drawInteractiveOverlay();
+  window.removeEventListener("mousemove", handleSelectionMove);
+  window.removeEventListener("mouseup", stopSelecting);
+
+  if (suppressNextClick) {
+    window.setTimeout(() => {
+      suppressNextClick = false;
+    }, 0);
+  }
+}
+
+function updateSelectionPreviewFromPoint(clientX, clientY) {
+  const tile = getTileFromClientPoint(clientX, clientY, { clampToImage: true });
+  if (!tile) return;
+
+  selectionPreviewTiles = getTilesInRectangle(selectionStartTile, tile);
+  selectionMoved = selectionPreviewTiles.size > 1 || !tilesMatch(selectionStartTile, tile);
+  hoveredTile = tile;
+  hideCoordinateTooltip();
+  drawInteractiveOverlay();
+
+  if (selectionMoved) {
+    suppressNextClick = true;
+    startSelectionAutoScroll();
+  }
+}
+
+function startSelectionAutoScroll() {
+  if (selectionAutoScrollFrame !== null) return;
+
+  selectionAutoScrollFrame = window.requestAnimationFrame(runSelectionAutoScroll);
+}
+
+function stopSelectionAutoScroll() {
+  if (selectionAutoScrollFrame === null) return;
+
+  window.cancelAnimationFrame(selectionAutoScrollFrame);
+  selectionAutoScrollFrame = null;
+}
+
+function runSelectionAutoScroll() {
+  selectionAutoScrollFrame = null;
+
+  if (!isSelecting || !selectionPointer) return;
+
+  const delta = getSelectionAutoScrollDelta(selectionPointer.clientX, selectionPointer.clientY);
+
+  if (delta.x !== 0 || delta.y !== 0) {
+    const previousLeft = viewer.scrollLeft;
+    const previousTop = viewer.scrollTop;
+
+    viewer.scrollLeft += delta.x;
+    viewer.scrollTop += delta.y;
+
+    if (viewer.scrollLeft !== previousLeft || viewer.scrollTop !== previousTop) {
+      updateSelectionPreviewFromPoint(selectionPointer.clientX, selectionPointer.clientY);
+    }
+  }
+
+  startSelectionAutoScroll();
+}
+
+function getSelectionAutoScrollDelta(clientX, clientY) {
+  const rect = viewer.getBoundingClientRect();
+
+  return {
+    x: getAxisAutoScrollDelta(clientX, rect.left, rect.right),
+    y: getAxisAutoScrollDelta(clientY, rect.top, rect.bottom),
+  };
+}
+
+function getAxisAutoScrollDelta(position, start, end) {
+  if (position < start + AUTO_SCROLL_EDGE) {
+    return -getAutoScrollSpeed(start + AUTO_SCROLL_EDGE - position);
+  }
+
+  if (position > end - AUTO_SCROLL_EDGE) {
+    return getAutoScrollSpeed(position - (end - AUTO_SCROLL_EDGE));
+  }
+
+  return 0;
+}
+
+function getAutoScrollSpeed(distance) {
+  const intensity = clamp(distance / AUTO_SCROLL_EDGE, 0, 1.8);
+
+  return Math.ceil(intensity * AUTO_SCROLL_MAX_SPEED);
+}
+
+function selectClickedTile(tile) {
+  const key = getTileKey(tile);
+  const isSelected = selectedTiles.has(key);
+
+  if (selectedTiles.size > 1 && isSelected) {
+    selectedTiles.delete(key);
+  } else if (!isSelected || selectedTiles.size !== 1) {
+    selectedTiles = new Set([key]);
+  }
+
+  updateSelectedPane();
+  drawInteractiveOverlay();
+}
+
+function clearSelection() {
+  selectedTiles = new Set();
+  selectionPreviewTiles = new Set();
+  selectionStartTile = null;
+  selectionPointer = null;
+  isSelecting = false;
+  selectionMoved = false;
+  stopSelectionAutoScroll();
+  viewer.classList.remove("is-selecting");
+  updateSelectedPane();
 }
 
 function handleViewerWheel(event) {
@@ -336,6 +623,7 @@ function resetPanKeys() {
   spacePressed = false;
   viewer.classList.remove("can-pan");
   stopPanning();
+  stopSelecting();
 }
 
 function isEditableTarget(target) {
@@ -377,6 +665,22 @@ function drawInteractiveOverlay() {
     });
   }
 
+  if (selectedTiles.size > 0) {
+    drawSelectionTiles(overlayCtx, selectedTiles, tileSize, {
+      fillStyle: "rgba(79, 216, 200, 0.18)",
+      strokeStyle: "rgba(120, 255, 232, 0.98)",
+      zoom: currentZoom,
+    });
+  }
+
+  if (selectionPreviewTiles.size > 0 && isSelecting) {
+    drawSelectionTiles(overlayCtx, selectionPreviewTiles, tileSize, {
+      fillStyle: "rgba(255, 202, 90, 0.18)",
+      strokeStyle: "rgba(255, 226, 162, 0.98)",
+      zoom: currentZoom,
+    });
+  }
+
   if (hoveredTile) {
     drawTileOverlay(overlayCtx, hoveredTile, tileSize, {
       active: true,
@@ -395,6 +699,57 @@ function drawTileGrid(targetCtx, tileSize, options) {
       drawTileOverlay(targetCtx, { x, y }, tileSize, options);
     }
   }
+}
+
+function drawSelectionTiles(targetCtx, tileKeys, tileSize, options) {
+  const { tileWidth, tileHeight } = tileSize;
+  const zoom = options.zoom || 1;
+  const edgeWidth = Math.max(1 / zoom, Math.min(tileWidth, tileHeight, 2.5 / zoom));
+  const keys = tileKeys instanceof Set ? tileKeys : new Set(tileKeys);
+
+  targetCtx.save();
+  targetCtx.fillStyle = options.fillStyle;
+
+  keys.forEach((key) => {
+    const tile = getTileFromKey(key);
+    targetCtx.fillRect(tile.x * tileWidth, tile.y * tileHeight, tileWidth, tileHeight);
+  });
+
+  targetCtx.strokeStyle = options.strokeStyle;
+  targetCtx.lineWidth = edgeWidth;
+  targetCtx.lineCap = "square";
+  targetCtx.beginPath();
+
+  keys.forEach((key) => {
+    const tile = getTileFromKey(key);
+    const x = tile.x * tileWidth;
+    const y = tile.y * tileHeight;
+    const right = x + tileWidth;
+    const bottom = y + tileHeight;
+
+    if (!keys.has(getTileKey({ x: tile.x, y: tile.y - 1 }))) {
+      targetCtx.moveTo(x, y + edgeWidth / 2);
+      targetCtx.lineTo(right, y + edgeWidth / 2);
+    }
+
+    if (!keys.has(getTileKey({ x: tile.x + 1, y: tile.y }))) {
+      targetCtx.moveTo(right - edgeWidth / 2, y);
+      targetCtx.lineTo(right - edgeWidth / 2, bottom);
+    }
+
+    if (!keys.has(getTileKey({ x: tile.x, y: tile.y + 1 }))) {
+      targetCtx.moveTo(right, bottom - edgeWidth / 2);
+      targetCtx.lineTo(x, bottom - edgeWidth / 2);
+    }
+
+    if (!keys.has(getTileKey({ x: tile.x - 1, y: tile.y }))) {
+      targetCtx.moveTo(x + edgeWidth / 2, bottom);
+      targetCtx.lineTo(x + edgeWidth / 2, y);
+    }
+  });
+
+  targetCtx.stroke();
+  targetCtx.restore();
 }
 
 function drawTileOverlay(targetCtx, tile, tileSize, options = {}) {
@@ -596,59 +951,10 @@ function hideCoordinateTooltip() {
   coordinateTooltip.setAttribute("aria-hidden", "true");
 }
 
-function showCopyToast(message, pointer) {
-  if (!pointer) return;
-
-  copyToast.textContent = `Copied ${message}`;
-  copyToast.style.left = `${clamp(pointer.x, 0, imageStage.clientWidth)}px`;
-  copyToast.style.top = `${clamp(pointer.y, 0, imageStage.clientHeight)}px`;
-  copyToast.classList.add("is-visible");
-  copyToast.setAttribute("aria-hidden", "false");
-
-  window.clearTimeout(copyToastTimer);
-  copyToastTimer = window.setTimeout(hideCopyToast, 950);
-}
-
 function hideCopyToast() {
   copyToast.classList.remove("is-visible");
   copyToast.setAttribute("aria-hidden", "true");
   window.clearTimeout(copyToastTimer);
-}
-
-async function copyTileCoordinate(event) {
-  if (!uploadedImage || suppressNextClick) return;
-
-  const tile = getTileFromEvent(event);
-  if (!tile) return;
-
-  const coordinate = formatCoordinate(tile);
-  const pointer = getPointerFromEvent(event);
-
-  try {
-    await writeClipboardText(coordinate);
-    showCopyToast(coordinate, pointer);
-    statusText.textContent = `Copied ${coordinate}.`;
-  } catch {
-    statusText.textContent = `Could not copy ${coordinate}.`;
-  }
-}
-
-function writeClipboardText(text) {
-  if (navigator.clipboard && window.isSecureContext) {
-    return navigator.clipboard.writeText(text);
-  }
-
-  const textArea = document.createElement("textarea");
-  textArea.value = text;
-  textArea.style.position = "fixed";
-  textArea.style.left = "-9999px";
-  document.body.append(textArea);
-  textArea.select();
-
-  const copied = document.execCommand("copy");
-  textArea.remove();
-
-  return copied ? Promise.resolve() : Promise.reject();
 }
 
 function downloadCanvas() {
@@ -807,16 +1113,140 @@ function positionViewportOverlays() {
   dropMessage.style.top = `${viewer.scrollTop + viewer.clientHeight / 2}px`;
 }
 
+function updateSelectedPane() {
+  if (!uploadedImage) {
+    statusText.textContent = "No image selected.";
+    statusText.removeAttribute("title");
+    return;
+  }
+
+  const tiles = getSortedSelectedTiles();
+
+  if (tiles.length === 0) {
+    statusText.textContent = idleHint;
+    statusText.removeAttribute("title");
+    return;
+  }
+
+  const bounds = getSelectionBounds(tiles);
+  const fullRectangle = tiles.length === bounds.width * bounds.height;
+  let summary = "";
+
+  if (tiles.length === 1) {
+    const [tile] = tiles;
+    summary = [
+      `Tile ${formatCoordinate(tile)}`,
+      `origin: { x: ${tile.x}, y: ${tile.y} }`,
+      "size: 1 right x 1 down",
+    ].join("\n");
+  } else if (fullRectangle) {
+    summary = [
+      `Origin ${bounds.x},${bounds.y}`,
+      `size: ${bounds.width} right x ${bounds.height} down`,
+      `rect: { x: ${bounds.x}, y: ${bounds.y}, width: ${bounds.width}, height: ${bounds.height} }`,
+    ].join("\n");
+  } else {
+    summary = [
+      `Origin ${bounds.x},${bounds.y}`,
+      `bounds: ${bounds.width} right x ${bounds.height} down`,
+      `tiles: ${tiles.length}/${bounds.width * bounds.height}`,
+      `mask: ${formatSelectionMask(tiles, bounds)}`,
+    ].join("\n");
+  }
+
+  statusText.textContent = summary;
+  statusText.title = summary;
+}
+
+function getSortedSelectedTiles() {
+  return Array.from(selectedTiles)
+    .map(getTileFromKey)
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+}
+
+function getSelectionBounds(tiles) {
+  const xs = tiles.map((tile) => tile.x);
+  const ys = tiles.map((tile) => tile.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  const maxX = Math.max(...xs);
+  const maxY = Math.max(...ys);
+
+  return {
+    x,
+    y,
+    width: maxX - x + 1,
+    height: maxY - y + 1,
+  };
+}
+
+function formatSelectionMask(tiles, bounds) {
+  const keys = new Set(tiles.map(getTileKey));
+  const rows = [];
+
+  for (let y = bounds.y; y < bounds.y + bounds.height; y++) {
+    const row = [];
+
+    for (let x = bounds.x; x < bounds.x + bounds.width; x++) {
+      row.push(keys.has(getTileKey({ x, y })) ? 1 : 0);
+    }
+
+    rows.push(row);
+  }
+
+  const mask = JSON.stringify(rows);
+
+  return mask.length > 120 ? `${mask.slice(0, 117)}...` : mask;
+}
+
+function getTilesInRectangle(startTile, endTile) {
+  const minX = Math.min(startTile.x, endTile.x);
+  const maxX = Math.max(startTile.x, endTile.x);
+  const minY = Math.min(startTile.y, endTile.y);
+  const maxY = Math.max(startTile.y, endTile.y);
+  const keys = new Set();
+
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      keys.add(getTileKey({ x, y }));
+    }
+  }
+
+  return keys;
+}
+
+function getTileKey(tile) {
+  return `${tile.x},${tile.y}`;
+}
+
+function getTileFromKey(key) {
+  const [x, y] = key.split(",").map(Number);
+  return { x, y };
+}
+
 function getTileFromEvent(event) {
+  return getTileFromClientPoint(event.clientX, event.clientY);
+}
+
+function getTileFromClientPoint(clientX, clientY, options = {}) {
   const tileSize = getTileSize();
   if (!uploadedImage || !tileSize) return null;
 
-  const pointer = getPointerFromEvent(event);
+  const pointer = getPointerFromClientPoint(clientX, clientY);
   if (!pointer) return null;
 
-  const imageX = pointer.x / currentZoom;
-  const imageY = pointer.y / currentZoom;
+  let imageX = pointer.x / currentZoom;
+  let imageY = pointer.y / currentZoom;
   const { columns, rows } = getGridSize(tileSize);
+
+  if (options.clampToImage) {
+    const maxImageX = Math.max(0, columns * tileSize.tileWidth - 1);
+    const maxImageY = Math.max(0, rows * tileSize.tileHeight - 1);
+
+    imageX = clamp(imageX, 0, maxImageX);
+    imageY = clamp(imageY, 0, maxImageY);
+  }
+
   const tileX = Math.floor(imageX / tileSize.tileWidth);
   const tileY = Math.floor(imageY / tileSize.tileHeight);
 
@@ -828,13 +1258,17 @@ function getTileFromEvent(event) {
 }
 
 function getPointerFromEvent(event) {
+  return getPointerFromClientPoint(event.clientX, event.clientY);
+}
+
+function getPointerFromClientPoint(clientX, clientY) {
   const rect = imageStage.getBoundingClientRect();
 
   if (rect.width <= 0 || rect.height <= 0) return null;
 
   return {
-    x: event.clientX - rect.left,
-    y: event.clientY - rect.top,
+    x: clientX - rect.left,
+    y: clientY - rect.top,
   };
 }
 
