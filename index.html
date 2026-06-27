@@ -88,6 +88,21 @@
           <p class="status-field" id="statusText">No image selected.</p>
         </div>
 
+        <div class="control-block assembly-control">
+          <div class="control-heading-row">
+            <span class="control-label">Assembly</span>
+            <span class="part-count" id="partCount">0 parts</span>
+          </div>
+
+          <div class="assembly-actions">
+            <button type="button" class="secondary-action" id="addPartBtn">+ Add selection</button>
+            <button type="button" class="secondary-action" id="clearPartsBtn">Clear</button>
+          </div>
+
+          <div class="assembly-preview" id="assemblyPreview" aria-label="Assembly preview"></div>
+          <div class="assembly-list" id="assemblyList"></div>
+        </div>
+
         <div class="control-block code-control">
           <span class="control-label">Code</span>
           <pre class="code-field" id="codeOutput">Select tiles to generate code.</pre>
