@@ -12,6 +12,7 @@ const showLabelsInput = document.querySelector("#showLabels");
 const coordinateFormatSelect = document.querySelector("#coordinateFormat");
 const downloadBtn = document.querySelector("#downloadBtn");
 const statusText = document.querySelector("#statusText");
+const codeOutput = document.querySelector("#codeOutput");
 const viewer = document.querySelector("#viewer");
 const topRuler = document.querySelector("#topRuler");
 const leftRuler = document.querySelector("#leftRuler");
@@ -30,6 +31,33 @@ const RULER_HEIGHT = 24;
 const AUTO_SCROLL_EDGE = 64;
 const AUTO_SCROLL_MAX_SPEED = 24;
 const idleHint = "No tile selected.";
+const SEGMENT_COLORS = [
+  {
+    fill: "rgba(79, 216, 200, 0.22)",
+    stroke: "rgba(120, 255, 232, 0.98)",
+    label: "rgba(120, 255, 232, 0.98)",
+  },
+  {
+    fill: "rgba(255, 115, 106, 0.22)",
+    stroke: "rgba(255, 138, 130, 0.98)",
+    label: "rgba(255, 138, 130, 0.98)",
+  },
+  {
+    fill: "rgba(255, 202, 90, 0.24)",
+    stroke: "rgba(255, 226, 162, 0.98)",
+    label: "rgba(255, 226, 162, 0.98)",
+  },
+  {
+    fill: "rgba(133, 153, 255, 0.22)",
+    stroke: "rgba(166, 180, 255, 0.98)",
+    label: "rgba(166, 180, 255, 0.98)",
+  },
+  {
+    fill: "rgba(214, 119, 255, 0.2)",
+    stroke: "rgba(228, 157, 255, 0.98)",
+    label: "rgba(228, 157, 255, 0.98)",
+  },
+];
 
 let uploadedImage = null;
 let hoveredTile = null;
@@ -671,6 +699,7 @@ function drawInteractiveOverlay() {
       strokeStyle: "rgba(120, 255, 232, 0.98)",
       zoom: currentZoom,
     });
+    drawSelectionSegments(overlayCtx, selectedTiles, tileSize, currentZoom);
   }
 
   if (selectionPreviewTiles.size > 0 && isSelecting) {
@@ -750,6 +779,67 @@ function drawSelectionTiles(targetCtx, tileKeys, tileSize, options) {
 
   targetCtx.stroke();
   targetCtx.restore();
+}
+
+function drawSelectionSegments(targetCtx, tileKeys, tileSize, zoom) {
+  const tiles = Array.from(tileKeys).map(getTileFromKey);
+  if (tiles.length <= 1) return;
+
+  const bounds = getSelectionBounds(tiles);
+  const fullRectangle = tiles.length === bounds.width * bounds.height;
+  if (fullRectangle) return;
+
+  const rects = decomposeSelectionIntoRects(tiles, bounds);
+  if (rects.length <= 1) return;
+
+  rects.forEach((rect, index) => {
+    const color = SEGMENT_COLORS[index % SEGMENT_COLORS.length];
+    drawSegmentRect(targetCtx, rect, bounds, tileSize, zoom, color, index + 1);
+  });
+}
+
+function drawSegmentRect(targetCtx, rect, bounds, tileSize, zoom, color, label) {
+  const { tileWidth, tileHeight } = tileSize;
+  const edgeWidth = Math.max(1 / zoom, Math.min(tileWidth, tileHeight, 2.2 / zoom));
+  const x = (bounds.x + rect.x) * tileWidth;
+  const y = (bounds.y + rect.y) * tileHeight;
+  const width = rect.width * tileWidth;
+  const height = rect.height * tileHeight;
+
+  targetCtx.save();
+  targetCtx.fillStyle = color.fill;
+  targetCtx.strokeStyle = color.stroke;
+  targetCtx.lineWidth = edgeWidth;
+  targetCtx.fillRect(x, y, width, height);
+  targetCtx.strokeRect(
+    x + edgeWidth / 2,
+    y + edgeWidth / 2,
+    Math.max(0, width - edgeWidth),
+    Math.max(0, height - edgeWidth)
+  );
+  drawSegmentLabel(targetCtx, label, x, y, width, height, tileSize, color.label);
+  targetCtx.restore();
+}
+
+function drawSegmentLabel(targetCtx, label, x, y, width, height, tileSize, color) {
+  const text = `${label}`;
+  const fontSize = Math.min(16, Math.max(8, Math.min(tileSize.tileWidth, tileSize.tileHeight) * 0.58));
+  const padding = Math.max(2, fontSize * 0.28);
+  targetCtx.font = `${fontSize}px Arial`;
+  const labelWidth = Math.max(fontSize + padding * 2, targetCtx.measureText(text).width + padding * 2);
+  const labelHeight = fontSize + padding * 2;
+
+  if (width < labelWidth * 0.72 || height < labelHeight * 0.72) return;
+
+  targetCtx.textAlign = "center";
+  targetCtx.textBaseline = "middle";
+  targetCtx.fillStyle = "rgba(8, 10, 14, 0.82)";
+  targetCtx.fillRect(x + padding, y + padding, labelWidth, labelHeight);
+  targetCtx.strokeStyle = color;
+  targetCtx.lineWidth = Math.max(1, fontSize * 0.08);
+  targetCtx.strokeRect(x + padding, y + padding, labelWidth, labelHeight);
+  targetCtx.fillStyle = color;
+  targetCtx.fillText(text, x + padding + labelWidth / 2, y + padding + labelHeight / 2);
 }
 
 function drawTileOverlay(targetCtx, tile, tileSize, options = {}) {
@@ -1115,47 +1205,58 @@ function positionViewportOverlays() {
 
 function updateSelectedPane() {
   if (!uploadedImage) {
-    statusText.textContent = "No image selected.";
-    statusText.removeAttribute("title");
+    setSelectionOutput("No image selected.", "Load an image, then select tiles to generate code.");
     return;
   }
 
   const tiles = getSortedSelectedTiles();
 
   if (tiles.length === 0) {
-    statusText.textContent = idleHint;
-    statusText.removeAttribute("title");
+    setSelectionOutput(idleHint, "Select tiles to generate code.");
     return;
   }
 
   const bounds = getSelectionBounds(tiles);
+  const excludedTiles = getExcludedTiles(tiles, bounds);
   const fullRectangle = tiles.length === bounds.width * bounds.height;
-  let summary = "";
+  let summary = [];
 
   if (tiles.length === 1) {
     const [tile] = tiles;
     summary = [
-      `Tile ${formatCoordinate(tile)}`,
-      `origin: { x: ${tile.x}, y: ${tile.y} }`,
-      "size: 1 right x 1 down",
-    ].join("\n");
+      `Source tile x ${tile.x}, y ${tile.y}.`,
+      "Area selected: 1 tile wide by 1 tile tall.",
+      `Included: ${formatTileList(tiles)}.`,
+      "Excluded: none.",
+    ];
   } else if (fullRectangle) {
     summary = [
-      `Origin ${bounds.x},${bounds.y}`,
-      `size: ${bounds.width} right x ${bounds.height} down`,
-      `rect: { x: ${bounds.x}, y: ${bounds.y}, width: ${bounds.width}, height: ${bounds.height} }`,
-    ].join("\n");
+      `Origin tile x ${bounds.x}, y ${bounds.y}.`,
+      `Area selected: ${bounds.width} tiles wide by ${bounds.height} tiles tall.`,
+      `Included: every tile from x ${bounds.x}-${bounds.x + bounds.width - 1} and y ${bounds.y}-${bounds.y + bounds.height - 1}.`,
+      "Excluded: none.",
+    ];
   } else {
     summary = [
-      `Origin ${bounds.x},${bounds.y}`,
-      `bounds: ${bounds.width} right x ${bounds.height} down`,
-      `tiles: ${tiles.length}/${bounds.width * bounds.height}`,
-      `mask: ${formatSelectionMask(tiles, bounds)}`,
-    ].join("\n");
+      `Origin tile x ${bounds.x}, y ${bounds.y}.`,
+      `Area bounds: ${bounds.width} tiles wide by ${bounds.height} tiles tall.`,
+      `Included: ${formatTileList(tiles)}.`,
+      `Excluded inside bounds: ${formatTileListWithLocalOffsets(excludedTiles, bounds)}.`,
+    ];
   }
 
+  const summaryText = summary.join("\n");
+  setSelectionOutput(summaryText, generateSelectionCode(tiles, bounds, fullRectangle));
+}
+
+function setSelectionOutput(summary, code) {
   statusText.textContent = summary;
   statusText.title = summary;
+
+  if (!codeOutput) return;
+
+  codeOutput.textContent = code;
+  codeOutput.title = code;
 }
 
 function getSortedSelectedTiles() {
@@ -1180,23 +1281,199 @@ function getSelectionBounds(tiles) {
   };
 }
 
-function formatSelectionMask(tiles, bounds) {
-  const keys = new Set(tiles.map(getTileKey));
+function getExcludedTiles(tiles, bounds) {
+  const included = new Set(tiles.map(getTileKey));
+  const excluded = [];
+
+  for (let y = bounds.y; y < bounds.y + bounds.height; y++) {
+    for (let x = bounds.x; x < bounds.x + bounds.width; x++) {
+      const tile = { x, y };
+
+      if (!included.has(getTileKey(tile))) {
+        excluded.push(tile);
+      }
+    }
+  }
+
+  return excluded;
+}
+
+function formatTileList(tiles, limit = 24) {
+  if (tiles.length === 0) return "none";
+
+  const visibleTiles = tiles.slice(0, limit).map((tile) => `(${tile.x},${tile.y})`);
+  const remaining = tiles.length - visibleTiles.length;
+
+  return remaining > 0 ? `${visibleTiles.join(", ")} and ${remaining} more` : visibleTiles.join(", ");
+}
+
+function formatTileListWithLocalOffsets(tiles, bounds, limit = 12) {
+  if (tiles.length === 0) return "none";
+
+  const visibleTiles = tiles.slice(0, limit).map((tile) => {
+    const localX = tile.x - bounds.x;
+    const localY = tile.y - bounds.y;
+
+    return `source (${tile.x},${tile.y}) / local (${localX},${localY})`;
+  });
+  const remaining = tiles.length - visibleTiles.length;
+
+  return remaining > 0 ? `${visibleTiles.join(", ")} and ${remaining} more` : visibleTiles.join(", ");
+}
+
+function generateSelectionCode(tiles, bounds, fullRectangle) {
+  if (fullRectangle) {
+    return `copyTileBlock(layer, tileIndex, ${bounds.x}, ${bounds.y}, x, y, ${bounds.width}, ${bounds.height});`;
+  }
+
+  const blockCode = formatCopyTileBlockRects(decomposeSelectionIntoRects(tiles, bounds), bounds);
+  const matrixName = "selectedTiles";
+  const matrixCode = [
+    `const ${matrixName} = ${formatTileMatrix(tiles, bounds)};`,
+    "",
+    `placeTileMatrix(layer, tileIndex, x, y, ${matrixName});`,
+  ].join("\n");
+
+  return blockCode.length <= matrixCode.length ? blockCode : matrixCode;
+}
+
+function formatCopyTileBlockRects(rects, bounds) {
+  return rects.map((rect) => {
+    const sourceX = bounds.x + rect.x;
+    const sourceY = bounds.y + rect.y;
+    const targetX = formatOffsetExpression("x", rect.x);
+    const targetY = formatOffsetExpression("y", rect.y);
+
+    return `copyTileBlock(layer, tileIndex, ${sourceX}, ${sourceY}, ${targetX}, ${targetY}, ${rect.width}, ${rect.height});`;
+  }).join("\n");
+}
+
+function formatOffsetExpression(base, offset) {
+  return offset === 0 ? base : `${base} + ${offset}`;
+}
+
+function decomposeSelectionIntoRects(tiles, bounds) {
+  const selected = new Set(tiles.map((tile) => getTileKey({
+    x: tile.x - bounds.x,
+    y: tile.y - bounds.y,
+  })));
+  const covered = new Set();
+  const rects = [];
+  let nextCell = getNextUncoveredCell(selected, covered, bounds);
+
+  while (nextCell) {
+    const rect = findBestRectAtCell(nextCell, selected, covered, bounds);
+    rects.push(rect);
+    markRectCovered(rect, covered);
+    nextCell = getNextUncoveredCell(selected, covered, bounds);
+  }
+
+  return rects;
+}
+
+function getNextUncoveredCell(selected, covered, bounds) {
+  for (let y = 0; y < bounds.height; y++) {
+    for (let x = 0; x < bounds.width; x++) {
+      const key = getTileKey({ x, y });
+
+      if (selected.has(key) && !covered.has(key)) {
+        return { x, y };
+      }
+    }
+  }
+
+  return null;
+}
+
+function findBestRectAtCell(cell, selected, covered, bounds) {
+  const maxWidth = getAvailableWidth(cell, selected, covered, bounds);
+  let bestRect = {
+    x: cell.x,
+    y: cell.y,
+    width: 1,
+    height: 1,
+  };
+  let bestArea = 1;
+
+  for (let width = 1; width <= maxWidth; width++) {
+    const height = getAvailableHeight(cell, width, selected, covered, bounds);
+    const area = width * height;
+
+    if (area > bestArea || (area === bestArea && height > bestRect.height)) {
+      bestArea = area;
+      bestRect = {
+        x: cell.x,
+        y: cell.y,
+        width,
+        height,
+      };
+    }
+  }
+
+  return bestRect;
+}
+
+function getAvailableWidth(cell, selected, covered, bounds) {
+  let width = 0;
+
+  for (let x = cell.x; x < bounds.width; x++) {
+    const key = getTileKey({ x, y: cell.y });
+
+    if (!selected.has(key) || covered.has(key)) break;
+
+    width += 1;
+  }
+
+  return width;
+}
+
+function getAvailableHeight(cell, width, selected, covered, bounds) {
+  let height = 0;
+
+  for (let y = cell.y; y < bounds.height; y++) {
+    let rowFits = true;
+
+    for (let x = cell.x; x < cell.x + width; x++) {
+      const key = getTileKey({ x, y });
+
+      if (!selected.has(key) || covered.has(key)) {
+        rowFits = false;
+        break;
+      }
+    }
+
+    if (!rowFits) break;
+
+    height += 1;
+  }
+
+  return height;
+}
+
+function markRectCovered(rect, covered) {
+  for (let y = rect.y; y < rect.y + rect.height; y++) {
+    for (let x = rect.x; x < rect.x + rect.width; x++) {
+      covered.add(getTileKey({ x, y }));
+    }
+  }
+}
+
+function formatTileMatrix(tiles, bounds) {
+  const included = new Set(tiles.map(getTileKey));
   const rows = [];
 
   for (let y = bounds.y; y < bounds.y + bounds.height; y++) {
     const row = [];
 
     for (let x = bounds.x; x < bounds.x + bounds.width; x++) {
-      row.push(keys.has(getTileKey({ x, y })) ? 1 : 0);
+      const key = getTileKey({ x, y });
+      row.push(included.has(key) ? `{ sourceX: ${x}, sourceY: ${y} }` : "null");
     }
 
-    rows.push(row);
+    rows.push(`  [\n    ${row.join(",\n    ")}\n  ]`);
   }
 
-  const mask = JSON.stringify(rows);
-
-  return mask.length > 120 ? `${mask.slice(0, 117)}...` : mask;
+  return `[\n${rows.join(",\n")}\n]`;
 }
 
 function getTilesInRectangle(startTile, endTile) {

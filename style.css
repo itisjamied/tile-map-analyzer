@@ -107,7 +107,8 @@ select:focus-visible,
   gap: clamp(13px, 1.8vh, 18px);
   min-height: 0;
   margin-top: clamp(14px, 2.2vh, 22px);
-  overflow: hidden;
+  overflow: auto;
+  padding-right: 3px;
 }
 
 .file-input {
@@ -220,7 +221,8 @@ label,
 input,
 select,
 .static-field,
-.status-field {
+.status-field,
+.code-field {
   width: 100%;
   min-height: 34px;
   border: 1px solid var(--line-soft);
@@ -345,7 +347,7 @@ input[type="range"] {
 }
 
 .status-field {
-  width: min(100%, 260px);
+  width: 100%;
   min-height: 42px;
   max-height: 118px;
   overflow: auto;
@@ -355,6 +357,24 @@ input[type="range"] {
   font-size: 13px;
   line-height: 1.35;
   white-space: pre-line;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+
+.code-control {
+  min-height: 0;
+}
+
+.code-field {
+  min-height: 104px;
+  max-height: min(220px, 26vh);
+  overflow: auto;
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre;
+  tab-size: 2;
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
 
@@ -686,7 +706,8 @@ input[type="range"] {
   .control-block,
   .select-control,
   .status-field,
-  .static-field {
+  .static-field,
+  .code-field {
     max-width: none;
     width: 100%;
   }
@@ -720,7 +741,7 @@ input[type="range"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .control-block:last-child,
+  .select-control,
   .zoom-actions {
     display: none;
   }
@@ -761,13 +782,18 @@ input[type="range"] {
     margin-top: 12px;
   }
 
-  .control-block:last-child {
+  .select-control {
     display: none;
   }
 
   .status-field {
     min-height: 36px;
     max-height: 92px;
+  }
+
+  .code-field {
+    min-height: 72px;
+    max-height: 120px;
   }
 
   .file-strip {
