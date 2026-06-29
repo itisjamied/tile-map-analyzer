@@ -109,6 +109,7 @@ select:focus-visible,
   margin-top: clamp(14px, 2.2vh, 22px);
   overflow: auto;
   padding-right: 3px;
+  scrollbar-width: none;
 }
 
 .file-input {
